@@ -397,7 +397,8 @@
     "2026-11-03":{"오세영":"오전2","조덕진":"야간1","김재민":"오후4"}
   };
   const KEY = 'shift-dashboard-data-v1';
-  let viewYear = 2026, viewMonth = 10; // 월은 0부터 시작
+  const initialMonthDate = new Date();
+  let viewYear = initialMonthDate.getFullYear(), viewMonth = initialMonthDate.getMonth(); // 기기의 현재 월을 기준으로 시작
   let homeWeekOffset = 0; // 홈 주간 탐색 위치(오늘 기준 주 단위)
   let homeHandoverOffset = 0; // 인수인계 날짜 탐색 위치(오늘 기준 일 단위)
   let data = loadData();
