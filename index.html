@@ -194,6 +194,14 @@
   }
 
   @media(max-width:680px) {
+    /* 휴대폰 근무표는 날짜 열을 줄이고 네 사람의 근무를 한 화면에 배치합니다. */
+    .table-wrap { overflow-x:hidden; }
+    .table-wrap table { width:100%; min-width:0; table-layout:fixed; font-size:11px; }
+    .table-wrap th,.table-wrap td { padding:8px 2px; white-space:normal; overflow-wrap:anywhere; }
+    .table-wrap th:first-child,.table-wrap td:first-child { width:60px; }
+    .table-wrap td button.cell { width:100%; }
+    .table-wrap .shift { width:100%; min-width:0; box-sizing:border-box; padding:5px 1px; font-size:10px; line-height:1.25; white-space:normal; word-break:keep-all; }
+
     body { padding:14px 10px; }
     .summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .tools { grid-template-columns:1fr; }
