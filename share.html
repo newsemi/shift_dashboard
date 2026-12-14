@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<meta name="apple-mobile-web-app-title" content="근무표 공유">
+<title>오세영 근무표 공유</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d30;--line:#2b3852;--text:#edf2ff;--muted:#93a2bd;--accent:#78a7ff}
+*{box-sizing:border-box}
+body{margin:0;padding:18px 12px;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif}
+main{max-width:760px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:6px 0 18px}
+h1{font-size:23px;margin:0 0 4px}
+.sub,.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+button{font:inherit;color:var(--text);background:#1b2740;border:1px solid var(--line);border-radius:9px;padding:9px 12px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.nav strong{font-size:18px;text-align:center;flex:1}
+.views{display:flex;gap:7px;margin-bottom:12px}
+.views button{flex:1;color:var(--muted)}
+.views button.active{background:#315a9f;border-color:#5b8de0;color:white;font-weight:800}
+.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.weekday{text-align:center;color:var(--muted);font-size:12px;padding:5px 0}
+.day{min-height:76px;border:1px solid var(--line);border-radius:9px;background:#10192b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 1px;min-width:0}
+.day.empty{opacity:0;border:0}
+.day .date{font-size:11px;color:#d4def0}
+.day .symbol{font-size:23px;line-height:1.1;font-weight:800}
+.day .shift{font-size:10px;color:#dce6f7;text-align:center;overflow-wrap:anywhere}
+.day.off{background:#4b1824;border-color:#a83c50}
+.day.off .symbol,.day.off .shift{color:#ff9aaa}
+.day.leave{background:#651b31;border:2px solid #ff526f}
+.day.match{border-color:#b48bff;background:#30214b}
+.day.holiday{box-shadow:inset 0 0 0 1px #ff7186}
+.day.today{outline:2px solid #78a7ff;outline-offset:1px}
+.daily{display:grid;grid-template-columns:1fr;gap:10px;text-align:center;padding:24px 12px}
+.daily-date{font-size:18px;color:#c6d6f1}
+.daily-symbol{font-size:76px;line-height:1.2;font-weight:800}
+.daily-shift{font-size:25px;font-weight:800}
+.daily-holiday{color:#ff9aaa;font-size:13px}
+.status{text-align:center;padding:28px 10px;color:var(--muted);line-height:1.7}
+.footer{text-align:center;color:#71809b;font-size:11px;padding:12px}
+@media(max-width:420px){.day{min-height:65px}.day .symbol{font-size:20px}.day .shift{font-size:9px}body{padding:14px 8px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>오세영 근무표</h1><div class="sub">가족 공유용 · 읽기 전용</div></div></header>
+<section class="panel" id="content" hidden>
+  <div class="views">
+    <button type="button" id="monthMode" class="active">월간 달력</button>
+    <button type="button" id="dayMode">하루씩 보기</button>
+  </div>
+  <div class="nav">
+    <button type="button" id="prev" aria-label="이전">‹</button>
+    <strong id="period"></strong>
+    <button type="button" id="next" aria-label="다음">›</button>
+  </div>
+  <div id="monthView">
+    <div class="calendar" id="weekdays"></div>
+    <div class="calendar" id="calendar"></div>
+  </div>
+  <div id="dayView" hidden></div>
+  <p class="hint">이 화면은 근무 확인 전용이며, 근무 변경이나 개인정보 입력은 할 수 없습니다.</p>
+</section>
+<section class="panel status" id="status">공유된 근무표를 확인하고 있습니다…</section>
+<div class="footer">SHIFT DASHBOARD · 개인 근무표 공유</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(() => {
+  // 공유 링크에는 읽기 권한을 가진 공개 키와 비공개 공유 토큰만 전달합니다.
+  const SUPABASE_URL = 'https://siecmmqqnrlamxdttwaf.supabase.co';
+  const params = new URLSearchParams(location.search);
+  const token = params.get('t') || '';
+  const publicKey = params.get('k') || '';
+  const statusEl = document.getElementById('status');
+  const contentEl = document.getElementById('content');
+  const weekdayNames = ['일','월','화','수','목','금','토'];
+  let days = [];
+  let dayMap = new Map();
+  let mode = 'month';
+  let shownMonth = new Date();
+  let shownDay = new Date();
+
+  function iconFor(shift) {
+    if (!shift || shift === '미입력') return '·';
+    if (shift === '휴무') return '休';
+    if (shift === '연차') return '연';
+    if (shift === '맞교대 주간') return '주';
+    if (shift === '맞교대 야간') return '야';
+    if (shift.startsWith('오전')) return '☀️';
+    if (shift.startsWith('오후')) return '◐';
+    if (shift.startsWith('야간')) return '☾';
+    return '·';
+  }
+  function keyOf(date) {
+    return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+  }
+  function renderMonth() {
+    const y=shownMonth.getFullYear(),m=shownMonth.getMonth();
+    document.getElementById('period').textContent=y+'년 '+(m+1)+'월';
+    const calendar=document.getElementById('calendar');
+    calendar.innerHTML='';
+    const first=new Date(y,m,1).getDay();
+    const count=new Date(y,m+1,0).getDate();
+    for(let i=0;i<first;i++){
+      const blank=document.createElement('div');blank.className='day empty';calendar.appendChild(blank);
+    }
+    for(let n=1;n<=count;n++){
+      const key=keyOf(new Date(y,m,n));
+      const item=dayMap.get(key);
+      const cell=document.createElement('div');
+      cell.className='day';
+      if(item){
+        const shift=item.shift||'미입력';
+        if(shift==='휴무')cell.classList.add('off');
+        if(shift==='연차')cell.classList.add('leave');
+        if(shift==='맞교대 주간'||shift==='맞교대 야간')cell.classList.add('match');
+        if(item.holiday)cell.classList.add('holiday');
+        if(key===keyOf(new Date()))cell.classList.add('today');
+        const date=document.createElement('span');date.className='date';date.textContent=n+'일';
+        const symbol=document.createElement('strong');symbol.className='symbol';symbol.textContent=iconFor(shift);
+        const label=document.createElement('span');label.className='shift';label.textContent=shift;
+        cell.append(date,symbol,label);
+      } else {
+        cell.classList.add('empty');
+      }
+      calendar.appendChild(cell);
+    }
+  }
+  function renderDay() {
+    const key=keyOf(shownDay);
+    const item=dayMap.get(key);
+    document.getElementById('period').textContent=shownDay.getFullYear()+'년 '+(shownDay.getMonth()+1)+'월 '+shownDay.getDate()+'일 ('+weekdayNames[shownDay.getDay()]+')';
+    const area=document.getElementById('dayView');
+    area.innerHTML='';
+    const card=document.createElement('div');card.className='daily panel';
+    const date=document.createElement('div');date.className='daily-date';date.textContent=key+' ('+weekdayNames[shownDay.getDay()]+')';
+    const symbol=document.createElement('div');symbol.className='daily-symbol';symbol.textContent=item?iconFor(item.shift):'·';
+    const shift=document.createElement('div');shift.className='daily-shift';shift.textContent=item?(item.shift||'미입력'):'근무 정보 없음';
+    card.append(date,symbol,shift);
+    if(item&&item.holiday){const holiday=document.createElement('div');holiday.className='daily-holiday';holiday.textContent=item.holidayName||'공휴일';card.appendChild(holiday);}
+    area.appendChild(card);
+  }
+  function render() {
+    document.getElementById('monthView').hidden=mode!=='month';
+    document.getElementById('dayView').hidden=mode!=='day';
+    document.getElementById('monthMode').classList.toggle('active',mode==='month');
+    document.getElementById('dayMode').classList.toggle('active',mode==='day');
+    if(mode==='month')renderMonth();else renderDay();
+  }
+  document.getElementById('monthMode').addEventListener('click',()=>{mode='month';shownMonth=new Date(shownDay.getFullYear(),shownDay.getMonth(),1);render();});
+  document.getElementById('dayMode').addEventListener('click',()=>{mode='day';shownDay=new Date(shownMonth.getFullYear(),shownMonth.getMonth(),1);render();});
+  document.getElementById('prev').addEventListener('click',()=>{
+    if(mode==='month')shownMonth=new Date(shownMonth.getFullYear(),shownMonth.getMonth()-1,1);
+    else shownDay.setDate(shownDay.getDate()-1);
+    render();
+  });
+  document.getElementById('next').addEventListener('click',()=>{
+    if(mode==='month')shownMonth=new Date(shownMonth.getFullYear(),shownMonth.getMonth()+1,1);
+    else shownDay.setDate(shownDay.getDate()+1);
+    render();
+  });
+
+  async function load() {
+    if(!token||token.length<40||!/^[a-f0-9]+$/i.test(token)||!publicKey||!window.supabase){
+      statusEl.textContent='공유 주소가 올바르지 않거나 필요한 정보가 없습니다. 공유 링크를 다시 받아주세요.';
+      return;
+    }
+    try{
+      const client=window.supabase.createClient(SUPABASE_URL,publicKey,{auth:{persistSession:false,autoRefreshToken:false}});
+      const {data,error}=await client.rpc('get_shift_share',{p_token:token});
+      if(error)throw error;
+      if(!data||!Array.isArray(data.days))throw new Error('공유된 근무표를 찾을 수 없습니다.');
+      days=data.days.filter(item=>item&&/^\\d{4}-\\d{2}-\\d{2}$/.test(item.date)&&typeof item.shift==='string');
+      dayMap=new Map(days.map(item=>[item.date,item]));
+      if(!days.length)throw new Error('공유할 근무 정보가 없습니다.');
+      const todayKey=keyOf(new Date());
+      const todayItem=dayMap.get(todayKey);
+      const initialDate=todayItem?new Date(todayKey+'T12:00:00'):new Date(days[0].date+'T12:00:00');
+      shownMonth=new Date(initialDate.getFullYear(),initialDate.getMonth(),1);
+      shownDay=initialDate;
+      statusEl.hidden=true;contentEl.hidden=false;render();
+    }catch(error){
+      console.error(error);
+      statusEl.textContent='공유된 근무표를 불러오지 못했습니다. 링크가 폐기되었거나 공유 설정에 문제가 있을 수 있습니다.';
+    }
+  }
+  load();
+})();
+</script>
+</body>
+</html>
