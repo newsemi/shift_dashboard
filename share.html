@@ -81,6 +81,8 @@ button:disabled{opacity:.45;cursor:default}
   const weekdayNames = ['일','월','화','수','목','금','토'];
   let days = [];
   let dayMap = new Map();
+  let minDateKey = '';
+  let maxDateKey = '';
   let mode = 'month';
   let shownMonth = new Date();
   let shownDay = new Date();
@@ -177,7 +179,20 @@ button:disabled{opacity:.45;cursor:default}
     document.getElementById('dayView').hidden=mode!=='day';
     document.getElementById('monthMode').classList.toggle('active',mode==='month');
     document.getElementById('dayMode').classList.toggle('active',mode==='day');
-    if(mode==='month')renderMonth();else renderDay();
+    const previous=document.getElementById('prev');
+    const next=document.getElementById('next');
+    if(mode==='month'){
+      const first=keyOf(new Date(shownMonth.getFullYear(),shownMonth.getMonth(),1));
+      const last=keyOf(new Date(shownMonth.getFullYear(),shownMonth.getMonth()+1,0));
+      previous.disabled=last<minDateKey;
+      next.disabled=first>maxDateKey;
+      renderMonth();
+    }else{
+      const selected=keyOf(shownDay);
+      previous.disabled=selected<=minDateKey;
+      next.disabled=selected>=maxDateKey;
+      renderDay();
+    }
   }
   document.getElementById('monthMode').addEventListener('click',()=>{mode='month';shownMonth=new Date(shownDay.getFullYear(),shownDay.getMonth(),1);render();});
   document.getElementById('dayMode').addEventListener('click',()=>{
@@ -214,6 +229,8 @@ button:disabled{opacity:.45;cursor:default}
       days=data.days.filter(item=>item&&/^\d{4}-\d{2}-\d{2}$/.test(item.date)&&typeof item.shift==='string');
       dayMap=new Map(days.map(item=>[item.date,item]));
       if(!days.length)throw new Error('공유할 근무 정보가 없습니다.');
+      minDateKey=days[0].date;
+      maxDateKey=days[days.length-1].date;
       const todayKey=keyOf(new Date());
       const todayItem=dayMap.get(todayKey);
       const initialDate=todayItem?new Date(todayKey+'T12:00:00'):new Date(days[0].date+'T12:00:00');
