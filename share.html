@@ -85,6 +85,16 @@ button:disabled{opacity:.45;cursor:default}
   let shownMonth = new Date();
   let shownDay = new Date();
 
+  // 요일 머리글은 일요일부터 토요일 순서로 고정 표시합니다.
+  const weekdayHeader=document.getElementById('weekdays');
+  weekdayNames.forEach((name,index)=>{
+    const cell=document.createElement('div');
+    cell.className='weekday';
+    cell.textContent=name;
+    if(index===0)cell.style.color='#ff9aaa';
+    weekdayHeader.appendChild(cell);
+  });
+
   function iconFor(shift) {
     if (!shift || shift === '미입력') return '·';
     if (shift === '휴무') return '休';
