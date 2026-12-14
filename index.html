@@ -1,7 +1,33 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="UTF-8">
+<meta charset="U
+    <div class="panel">
+      <div class="panel-head"><h2>가족 근무표 공유</h2></div>
+      <p class="hint">로그인한 본인 계정으로 내 근무 일정만 공유합니다. 가족은 별도 로그인 없이 링크로 월간 달력과 하루별 근무를 확인할 수 있습니다.</p>
+      <div class="field" style="margin-top:12px">
+        <label for="sharePublicKey">Supabase Publishable Key</label>
+        <input id="sharePublicKey" type="text" autocomplete="off" placeholder="sb_publishable_…">
+      </div>
+      <div class="form-row" style="margin-top:10px">
+        <div class="field"><label for="shareEmail">계정 이메일</label><input id="shareEmail" type="email" autocomplete="username" placeholder="가입한 이메일"></div>
+        <div class="field"><label for="sharePassword">비밀번호</label><input id="sharePassword" type="password" autocomplete="current-password" placeholder="Supabase 계정 비밀번호"></div>
+      </div>
+      <div class="form-row" style="margin-top:12px">
+        <button type="button" class="primary" id="createShareLink">공유 링크 만들기 / 갱신</button>
+        <button type="button" id="updateShareData">근무표 내용 업데이트</button>
+        <button type="button" class="danger" id="revokeShareLink">공유 링크 폐기</button>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label for="shareLinkOutput">가족에게 전달할 공유 주소</label>
+        <input id="shareLinkOutput" type="text" readonly placeholder="공유 링크를 만들면 여기에 표시됩니다.">
+        <button type="button" id="copyShareLink">주소 복사</button>
+      </div>
+      <p class="hint" id="shareStatus" aria-live="polite">공유 기능을 사용하려면 키와 계정으로 로그인해 링크를 생성하세요. 공유 주소를 가진 사람은 누구나 근무표를 볼 수 있습니다.</p>
+      <p class="hint warning">공유 화면에는 오세영님의 근무 일정만 전송됩니다. 급여·일지·다른 근무자 정보는 공유하지 않습니다. 링크를 폐기하면 기존 주소는 더 이상 열리지 않습니다.</p>
+    </div>
+  <section class="tools page-section" data-page="manage">
+TF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#111827">
 <meta name="apple-mobile-web-app-title" content="근무현황판">
@@ -343,31 +369,6 @@
   </section>
 
     <div class="panel">
-      <div class="panel-head"><h2>가족 근무표 공유</h2></div>
-      <p class="hint">로그인한 본인 계정으로 내 근무 일정만 공유합니다. 가족은 별도 로그인 없이 링크로 월간 달력과 하루별 근무를 확인할 수 있습니다.</p>
-      <div class="field" style="margin-top:12px">
-        <label for="sharePublicKey">Supabase Publishable Key</label>
-        <input id="sharePublicKey" type="text" autocomplete="off" placeholder="sb_publishable_…">
-      </div>
-      <div class="form-row" style="margin-top:10px">
-        <div class="field"><label for="shareEmail">계정 이메일</label><input id="shareEmail" type="email" autocomplete="username" placeholder="가입한 이메일"></div>
-        <div class="field"><label for="sharePassword">비밀번호</label><input id="sharePassword" type="password" autocomplete="current-password" placeholder="Supabase 계정 비밀번호"></div>
-      </div>
-      <div class="form-row" style="margin-top:12px">
-        <button type="button" class="primary" id="createShareLink">공유 링크 만들기 / 갱신</button>
-        <button type="button" id="updateShareData">근무표 내용 업데이트</button>
-        <button type="button" class="danger" id="revokeShareLink">공유 링크 폐기</button>
-      </div>
-      <div class="field" style="margin-top:12px">
-        <label for="shareLinkOutput">가족에게 전달할 공유 주소</label>
-        <input id="shareLinkOutput" type="text" readonly placeholder="공유 링크를 만들면 여기에 표시됩니다.">
-        <button type="button" id="copyShareLink">주소 복사</button>
-      </div>
-      <p class="hint" id="shareStatus" aria-live="polite">공유 기능을 사용하려면 키와 계정으로 로그인해 링크를 생성하세요. 공유 주소를 가진 사람은 누구나 근무표를 볼 수 있습니다.</p>
-      <p class="hint warning">공유 화면에는 오세영님의 근무 일정만 전송됩니다. 급여·일지·다른 근무자 정보는 공유하지 않습니다. 링크를 폐기하면 기존 주소는 더 이상 열리지 않습니다.</p>
-    </div>
-  <section class="tools page-section" data-page="manage">
-    <div class="panel">
       <div class="panel-head"><h2>데이터 관리</h2></div>
       <div class="form-row">
         <div class="field" style="flex:1">
@@ -422,6 +423,7 @@
   </div>
 </dialog>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   // 직원 이름과 화면 표시 순서
   const PEOPLE = ['오세영','조덕진','김재민','조장행'];
