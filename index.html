@@ -128,6 +128,12 @@
   .home-shortcuts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
   .home-shortcuts button { padding:12px; text-align:left; }
   @media(max-width:420px) { .top-nav button { font-size:11px; padding:9px 1px; } .handover-card { padding:10px 4px; } .handover-card strong { font-size:13px; } .home-week-day { padding:7px 1px; } .home-week-day span { font-size:9px; } }
+
+  /* 가족 공유 설정은 기존 백업·복원 기능과 분리해 표시합니다. */
+  #sharePublicKey,#shareEmail,#sharePassword,#shareLinkOutput { width:100%; min-width:0; padding:10px; color:var(--text); background:#10192b; border:1px solid var(--line); border-radius:8px; }
+  #shareLinkOutput { font-size:12px; }
+  #shareStatus { overflow-wrap:anywhere; }
+
   .footer { text-align:center; color:#71809b; font-size:11px; padding:8px 0 24px; }
 
   .personal-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
@@ -336,6 +342,30 @@
     <p class="hint">초기 계산 기준: 일반 근무 기본 8시간, 맞교대도 기본 8시간으로 계산하고 주간 3시간·야간 4시간을 별도 1.5배 수당으로 더합니다. 공휴일은 자동 적용되며, 날짜를 직접 추가하거나 제외할 수 있습니다. 공휴일 수당은 지정된 근무시간 기준 참고치입니다. 세후는 입력한 공제율로 계산한 참고치입니다. 실제 급여명세서와 회사의 수당 중복 규정에 따라 달라질 수 있습니다.</p>
   </section>
 
+    <div class="panel">
+      <div class="panel-head"><h2>가족 근무표 공유</h2></div>
+      <p class="hint">로그인한 본인 계정으로 내 근무 일정만 공유합니다. 가족은 별도 로그인 없이 링크로 월간 달력과 하루별 근무를 확인할 수 있습니다.</p>
+      <div class="field" style="margin-top:12px">
+        <label for="sharePublicKey">Supabase Publishable Key</label>
+        <input id="sharePublicKey" type="text" autocomplete="off" placeholder="sb_publishable_…">
+      </div>
+      <div class="form-row" style="margin-top:10px">
+        <div class="field"><label for="shareEmail">계정 이메일</label><input id="shareEmail" type="email" autocomplete="username" placeholder="가입한 이메일"></div>
+        <div class="field"><label for="sharePassword">비밀번호</label><input id="sharePassword" type="password" autocomplete="current-password" placeholder="Supabase 계정 비밀번호"></div>
+      </div>
+      <div class="form-row" style="margin-top:12px">
+        <button type="button" class="primary" id="createShareLink">공유 링크 만들기 / 갱신</button>
+        <button type="button" id="updateShareData">근무표 내용 업데이트</button>
+        <button type="button" class="danger" id="revokeShareLink">공유 링크 폐기</button>
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label for="shareLinkOutput">가족에게 전달할 공유 주소</label>
+        <input id="shareLinkOutput" type="text" readonly placeholder="공유 링크를 만들면 여기에 표시됩니다.">
+        <button type="button" id="copyShareLink">주소 복사</button>
+      </div>
+      <p class="hint" id="shareStatus" aria-live="polite">공유 기능을 사용하려면 키와 계정으로 로그인해 링크를 생성하세요. 공유 주소를 가진 사람은 누구나 근무표를 볼 수 있습니다.</p>
+      <p class="hint warning">공유 화면에는 오세영님의 근무 일정만 전송됩니다. 급여·일지·다른 근무자 정보는 공유하지 않습니다. 링크를 폐기하면 기존 주소는 더 이상 열리지 않습니다.</p>
+    </div>
   <section class="tools page-section" data-page="manage">
     <div class="panel">
       <div class="panel-head"><h2>데이터 관리</h2></div>
@@ -514,6 +544,8 @@
     localStorage.setItem(KEY, JSON.stringify(data));
     render();
     renderPersonalTools();
+    // 공유 링크가 이미 활성화된 경우 근무 변경 내용을 자동으로 반영합니다.
+    void syncShiftShare(false);
   }
   function dateKey(y,m,d) {
     return y + '-' + String(m+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
@@ -1332,6 +1364,7 @@
     }
     localStorage.setItem(KEY,JSON.stringify(data));
     renderPersonalTools();
+    void syncShiftShare(false);
   });
   document.getElementById('removeHoliday').addEventListener('click',async()=>{
     const key=document.getElementById('holidayDate').value;
@@ -1343,6 +1376,7 @@
     }
     localStorage.setItem(KEY,JSON.stringify(data));
     renderPersonalTools();
+    void syncShiftShare(false);
   });
   document.getElementById('copyJournal').addEventListener('click',async()=>{
     try { await navigator.clipboard.writeText(getPersonalJournal()); alert('근무일지를 복사했습니다.'); }
@@ -1621,6 +1655,165 @@
       button.textContent = '이미지 공유';
     }
   });
+
+  // 가족 공유 기능은 개인 근무 일정만 별도 데이터로 전송합니다.
+  const SHARE_URL = 'https://siecmmqqnrlamxdttwaf.supabase.co';
+  const SHARE_KEY_STORAGE = 'shift-dashboard-share-public-key';
+  const SHARE_TOKEN_STORAGE = 'shift-dashboard-share-token';
+  let shareClient = null;
+
+  function getShareClient() {
+    const key = localStorage.getItem(SHARE_KEY_STORAGE) || document.getElementById('sharePublicKey')?.value.trim() || '';
+    if (!key || !window.supabase) return null;
+    if (!shareClient) shareClient = window.supabase.createClient(SHARE_URL,key);
+    return shareClient;
+  }
+
+  // 공유 데이터에는 날짜·본인 근무·공휴일 정보만 넣고 500일 범위로 제한합니다.
+  function buildShiftSharePayload() {
+    const start = new Date();
+    start.setHours(12,0,0,0);
+    start.setDate(start.getDate()-180);
+    const days = [];
+    for (let i=0;i<500;i++) {
+      const date = new Date(start);
+      date.setDate(start.getDate()+i);
+      const key = dateKey(date.getFullYear(),date.getMonth(),date.getDate());
+      const shift = effectiveShift(key,'오세영') || '미입력';
+      const holiday = isHoliday(key);
+      const holidayName = holiday
+        ? (officialHolidayMap(date.getFullYear())[key] || (data.holidayDates.includes(key) ? '지정 휴일' : '공휴일'))
+        : '';
+      days.push({date:key,shift,holiday,holidayName});
+    }
+    return {days};
+  }
+
+  function makeShareToken() {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+
+  function showShareStatus(message) {
+    const target = document.getElementById('shareStatus');
+    if (target) target.textContent = message;
+  }
+
+  async function publishShiftShare(showMessage=true) {
+    const client = getShareClient();
+    const token = localStorage.getItem(SHARE_TOKEN_STORAGE);
+    if (!client || !token) return false;
+    try {
+      const {data:sessionData,error:sessionError} = await client.auth.getSession();
+      if (sessionError || !sessionData.session) return false;
+      const {error} = await client.rpc('publish_shift_share',{
+        p_token:token,
+        p_payload:buildShiftSharePayload()
+      });
+      if (error) throw error;
+      if (showMessage) showShareStatus('공유 근무표를 최신 내용으로 업데이트했습니다.');
+      return true;
+    } catch(error) {
+      console.warn('공유 근무표 자동 업데이트 실패:',error);
+      if (showMessage) showShareStatus('공유 업데이트에 실패했습니다. 계정 로그인 상태와 Supabase 설정을 확인해주세요.');
+      return false;
+    }
+  }
+
+  async function syncShiftShare(showMessage=false) {
+    // 공유 설정을 완료하지 않은 기기에서는 기존 근무 저장만 수행합니다.
+    if (!localStorage.getItem(SHARE_KEY_STORAGE) || !localStorage.getItem(SHARE_TOKEN_STORAGE)) return;
+    await publishShiftShare(showMessage);
+  }
+
+  document.getElementById('createShareLink').addEventListener('click',async()=>{
+    const keyInput=document.getElementById('sharePublicKey').value.trim();
+    const email=document.getElementById('shareEmail').value.trim();
+    const password=document.getElementById('sharePassword').value;
+    if (!keyInput || !email || !password) {
+      showShareStatus('Publishable Key, 계정 이메일, 비밀번호를 모두 입력해주세요.');
+      return;
+    }
+    const button=document.getElementById('createShareLink');
+    button.disabled=true;button.textContent='공유 링크 생성 중…';
+    try {
+      localStorage.setItem(SHARE_KEY_STORAGE,keyInput);
+      shareClient=window.supabase.createClient(SHARE_URL,keyInput);
+      const {error:loginError}=await shareClient.auth.signInWithPassword({email,password});
+      if (loginError) throw loginError;
+      let token=localStorage.getItem(SHARE_TOKEN_STORAGE);
+      if (!token) {
+        token=makeShareToken();
+        localStorage.setItem(SHARE_TOKEN_STORAGE,token);
+      }
+      const {error}=await shareClient.rpc('publish_shift_share',{
+        p_token:token,
+        p_payload:buildShiftSharePayload()
+      });
+      if (error) throw error;
+      const url=new URL('share.html',location.href);
+      url.searchParams.set('t',token);
+      url.searchParams.set('k',keyInput);
+      document.getElementById('shareLinkOutput').value=url.href;
+      showShareStatus('공유 링크가 준비됐습니다. 주소를 복사해 사모님과 공유하시면 됩니다. 근무 변경은 로그인 세션이 유지되는 동안 자동 반영됩니다.');
+      document.getElementById('sharePassword').value='';
+    } catch(error) {
+      console.error('공유 링크 생성 실패:',error);
+      showShareStatus('공유 링크 생성에 실패했습니다. 이메일 확인 여부, 비밀번호, Publishable Key, SQL 함수 설정을 확인해주세요. ('+error.message+')');
+    } finally {
+      button.disabled=false;button.textContent='공유 링크 만들기 / 갱신';
+    }
+  });
+
+  document.getElementById('updateShareData').addEventListener('click',async()=>{
+    const keyInput=document.getElementById('sharePublicKey').value.trim();
+    if (keyInput) localStorage.setItem(SHARE_KEY_STORAGE,keyInput);
+    const ok=await publishShiftShare(true);
+    if (ok) {
+      const token=localStorage.getItem(SHARE_TOKEN_STORAGE);
+      const key=localStorage.getItem(SHARE_KEY_STORAGE);
+      const url=new URL('share.html',location.href);
+      url.searchParams.set('t',token);url.searchParams.set('k',key);
+      document.getElementById('shareLinkOutput').value=url.href;
+    } else {
+      showShareStatus('로그인 세션이 없거나 공유 설정이 완료되지 않았습니다. 공유 링크 만들기 / 갱신을 다시 실행해주세요.');
+    }
+  });
+
+  document.getElementById('revokeShareLink').addEventListener('click',async()=>{
+    if (!confirm('현재 공유 링크를 폐기할까요? 기존 링크는 더 이상 열리지 않습니다.')) return;
+    const client=getShareClient();
+    if (!client) { showShareStatus('Publishable Key를 먼저 입력해주세요.');return; }
+    try {
+      const {data:sessionData,error:sessionError}=await client.auth.getSession();
+      if (sessionError || !sessionData.session) throw new Error('로그인 세션이 없습니다. 공유 링크 생성 버튼으로 다시 로그인해주세요.');
+      const {error}=await client.rpc('revoke_shift_share');
+      if (error) throw error;
+      localStorage.removeItem(SHARE_TOKEN_STORAGE);
+      document.getElementById('shareLinkOutput').value='';
+      showShareStatus('공유 링크를 폐기했습니다. 기존 주소로는 더 이상 근무표를 볼 수 없습니다.');
+    } catch(error) {
+      showShareStatus('공유 링크 폐기에 실패했습니다: '+error.message);
+    }
+  });
+
+  document.getElementById('copyShareLink').addEventListener('click',async()=>{
+    const value=document.getElementById('shareLinkOutput').value;
+    if (!value) { showShareStatus('먼저 공유 링크를 만들어주세요.');return; }
+    try { await navigator.clipboard.writeText(value);showShareStatus('공유 주소를 복사했습니다.'); }
+    catch(error) { showShareStatus('자동 복사 권한이 없습니다. 주소 입력칸을 길게 눌러 복사해주세요.'); }
+  });
+
+  // 같은 기기에서 기존 공유 설정을 다시 열면 키와 주소를 복원합니다.
+  const savedShareKey=localStorage.getItem(SHARE_KEY_STORAGE);
+  const savedShareToken=localStorage.getItem(SHARE_TOKEN_STORAGE);
+  if (savedShareKey) document.getElementById('sharePublicKey').value=savedShareKey;
+  if (savedShareKey && savedShareToken) {
+    const savedUrl=new URL('share.html',location.href);
+    savedUrl.searchParams.set('t',savedShareToken);savedUrl.searchParams.set('k',savedShareKey);
+    document.getElementById('shareLinkOutput').value=savedUrl.href;
+  }
 
   // 첫 화면은 홈으로 시작하고 홈과 무관한 월 선택 UI는 숨깁니다.
   showPage('home');
