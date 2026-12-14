@@ -125,6 +125,23 @@ button:disabled{opacity:.45;cursor:default}
         const symbol=document.createElement('strong');symbol.className='symbol';symbol.textContent=iconFor(shift);
         const label=document.createElement('span');label.className='shift';label.textContent=shift;
         cell.append(date,symbol,label);
+        // 월간 달력에서 날짜를 누르면 해당 날짜의 하루 보기로 이동합니다.
+        cell.setAttribute('role','button');
+        cell.setAttribute('tabindex','0');
+        cell.style.cursor='pointer';
+        cell.addEventListener('click',()=>{
+          shownDay=new Date(y,m,n);
+          mode='day';
+          render();
+        });
+        cell.addEventListener('keydown',event=>{
+          if(event.key==='Enter'||event.key===' '){
+            event.preventDefault();
+            shownDay=new Date(y,m,n);
+            mode='day';
+            render();
+          }
+        });
       } else {
         cell.classList.add('empty');
       }
@@ -153,7 +170,16 @@ button:disabled{opacity:.45;cursor:default}
     if(mode==='month')renderMonth();else renderDay();
   }
   document.getElementById('monthMode').addEventListener('click',()=>{mode='month';shownMonth=new Date(shownDay.getFullYear(),shownDay.getMonth(),1);render();});
-  document.getElementById('dayMode').addEventListener('click',()=>{mode='day';shownDay=new Date(shownMonth.getFullYear(),shownMonth.getMonth(),1);render();});
+  document.getElementById('dayMode').addEventListener('click',()=>{
+    mode='day';
+    const today=new Date();
+    const y=shownMonth.getFullYear(),m=shownMonth.getMonth();
+    const day=(today.getFullYear()===y&&today.getMonth()===m)
+      ? today.getDate()
+      : Math.min(today.getDate(),new Date(y,m+1,0).getDate());
+    shownDay=new Date(y,m,day);
+    render();
+  });
   document.getElementById('prev').addEventListener('click',()=>{
     if(mode==='month')shownMonth=new Date(shownMonth.getFullYear(),shownMonth.getMonth()-1,1);
     else shownDay.setDate(shownDay.getDate()-1);
