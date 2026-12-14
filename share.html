@@ -58,6 +58,7 @@ button:disabled{opacity:.45;cursor:default}
   <div class="nav">
     <button type="button" id="prev" aria-label="이전">‹</button>
     <strong id="period"></strong>
+    <button type="button" id="today" aria-label="오늘로 이동">오늘</button>
     <button type="button" id="next" aria-label="다음">›</button>
   </div>
   <div id="monthView">
@@ -210,6 +211,13 @@ button:disabled{opacity:.45;cursor:default}
   document.getElementById('prev').addEventListener('click',()=>{
     if(mode==='month')shownMonth=new Date(shownMonth.getFullYear(),shownMonth.getMonth()-1,1);
     else shownDay.setDate(shownDay.getDate()-1);
+    render();
+  });
+  // 현재 보기 방식은 유지하면서 오늘 날짜와 오늘이 속한 달로 이동합니다.
+  document.getElementById('today').addEventListener('click',()=>{
+    const today=new Date();
+    shownMonth=new Date(today.getFullYear(),today.getMonth(),1);
+    shownDay=new Date(today.getFullYear(),today.getMonth(),today.getDate());
     render();
   });
   document.getElementById('next').addEventListener('click',()=>{
