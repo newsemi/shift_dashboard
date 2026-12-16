@@ -631,7 +631,7 @@
     document.getElementById('homeTodayDay').hidden=(homeHandoverOffset===0);
 
     // 기존 일지와 동일한 인수인계 순서를 이용해 앞뒤 근무자를 추출합니다.
-    const line=personalLine(selectedKey).replace(/^\d{2}\/\d{2}\s*/,'').replace(/\s*풍쇄는\.$/,'');
+    const line=personalLine(selectedKey).replace(/^\d{2}\/\d{2}\s*/,'').replace(/\s*풍쇄는\.?$/,'');
     let before='',after='';
     if(own!=='휴무'&&own!=='연차'&&own!=='미입력'){
       const parts=line.replace(own,'|OWN|').split('|OWN|');
@@ -1153,7 +1153,7 @@
 
       // 맞교대 주간의 다음 근무자는 같은 날 맞교대 야간자입니다.
       after = findExactShiftPerson(key,'맞교대 야간');
-      return label + ' ' + (before ? SHORT_NAME[before] + ' ' : '') + own + (after ? ' ' + SHORT_NAME[after] : '') + ' 풍쇄는.';
+      return label + ' ' + (before ? SHORT_NAME[before] + ' ' : '') + own + (after ? ' ' + SHORT_NAME[after] : '') + ' 풍쇄는';
     }
 
     // 맞교대 야간은 당일 맞교대 주간자와 다음 날 주간/오전자를 연결합니다.
@@ -1166,7 +1166,7 @@
 
       // 다음 날 맞교대 주간이 있으면 우선 표시하고, 없을 때 일반 오전자를 찾습니다.
       after = findExactShiftPerson(nextKey,'맞교대 주간') || findShiftPerson(nextKey,'오전');
-      return label + ' ' + (before ? SHORT_NAME[before] + ' ' : '') + own + (after ? ' ' + SHORT_NAME[after] : '') + ' 풍쇄는.';
+      return label + ' ' + (before ? SHORT_NAME[before] + ' ' : '') + own + (after ? ' ' + SHORT_NAME[after] : '') + ' 풍쇄는';
     }
 
     // 일반 오전·오후·야간은 기존 근무 순서를 그대로 적용합니다.
@@ -1192,7 +1192,7 @@
       after = findExactShiftPerson(nextKey,'맞교대 주간') || findShiftPerson(nextKey,'오전');
     }
 
-    return label + ' ' + (before ? SHORT_NAME[before] + ' ' : '') + own + (after ? ' ' + SHORT_NAME[after] : '') + ' 풍쇄는.';
+    return label + ' ' + (before ? SHORT_NAME[before] + ' ' : '') + own + (after ? ' ' + SHORT_NAME[after] : '') + ' 풍쇄는';
   }
   function getPersonalJournal() {
     const days = new Date(viewYear,viewMonth+1,0).getDate();
