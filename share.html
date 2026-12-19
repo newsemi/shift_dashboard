@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111827">
 <meta name="apple-mobile-web-app-title" content="근무표 공유">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
 <title>오세영 근무표 공유</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1020;--panel:#151d30;--line:#2b3852;--text:#edf2ff;--muted:#93a2bd;--accent:#78a7ff}
@@ -46,12 +50,35 @@ button:disabled{opacity:.45;cursor:default}
 .daily-holiday{color:#ff9aaa;font-size:13px}
 .status{text-align:center;padding:28px 10px;color:var(--muted);line-height:1.7}
 .footer{text-align:center;color:#71809b;font-size:11px;padding:12px}
-@media(max-width:420px){.day{min-height:65px}.day .symbol{font-size:20px}.day .shift{font-size:9px}body{padding:14px 8px}}
+/* 상단 오늘 근무 요약 배너: 다크 네이비 테마(--panel, --line, --accent)에 맞춘 카드입니다. */
+#todayBanner{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid var(--accent)}
+#todayBanner[hidden]{display:none}
+#todayBanner .tb-main{display:flex;align-items:center;gap:12px;min-width:0}
+#todayBanner .tb-symbol{flex:0 0 auto;font-size:32px;line-height:1;font-weight:800;color:var(--accent)}
+#todayBanner .tb-symbol.off{color:#ff9aaa}
+#todayBanner .tb-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+#todayBanner .tb-label{color:var(--muted);font-size:11px;letter-spacing:.02em}
+#todayBanner .tb-shift{font-size:20px;font-weight:800;line-height:1.25}
+#todayBanner .tb-time{color:var(--muted);font-size:12px}
+#todayBanner .tb-badge{flex:0 0 auto;background:#1b2740;border:1px solid var(--line);border-radius:999px;padding:8px 13px;font-size:13px;font-weight:800;color:var(--accent);white-space:nowrap}
+#todayBanner .tb-badge.today-off{background:#315a9f;border-color:#5b8de0;color:#fff}
+@media(max-width:420px){.day{min-height:65px}.day .symbol{font-size:20px}.day .shift{font-size:9px}body{padding:14px 8px}#todayBanner{padding:12px}#todayBanner .tb-shift{font-size:18px}#todayBanner .tb-symbol{font-size:28px}}
 </style>
 </head>
 <body>
 <main>
 <header><div><h1>오세영 근무표</h1><div class="sub">가족 공유용 · 읽기 전용</div></div></header>
+<section class="panel" id="todayBanner" hidden>
+  <div class="tb-main">
+    <span class="tb-symbol" id="todaySymbol"></span>
+    <div class="tb-text">
+      <span class="tb-label">오늘의 근무</span>
+      <strong class="tb-shift" id="todayShift"></strong>
+      <span class="tb-time" id="todayTime"></span>
+    </div>
+  </div>
+  <span class="tb-badge" id="todayBadge" hidden></span>
+</section>
 <section class="panel" id="content" hidden>
   <div class="views">
     <button type="button" id="monthMode" class="active">월간 달력</button>
@@ -115,6 +142,63 @@ button:disabled{opacity:.45;cursor:default}
   }
   function keyOf(date) {
     return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+  }
+  // 오늘 날짜는 기기 시간대와 무관하게 Asia/Seoul 기준 YYYY-MM-DD로 계산합니다.
+  function seoulKey() {
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const pick=type=>(parts.find(part=>part.type===type)||{}).value||'';
+    return pick('year')+'-'+pick('month')+'-'+pick('day');
+  }
+  // 근무 코드별 근무 시간 안내입니다.
+  function timeForShift(shift) {
+    if (!shift || shift === '미입력') return '근무 정보 없음';
+    if (shift === '휴무' || shift === '연차') return '종일 휴식';
+    if (shift.startsWith('오전')) return '06:10 ~ 14:15';
+    if (shift.startsWith('오후')) return '14:10 ~ 22:15';
+    if (shift.startsWith('야간')) return '22:10 ~ 익일 06:15';
+    if (shift === '맞교대 주간') return '06:10 ~ 18:15';
+    if (shift === '맞교대 야간') return '18:10 ~ 익일 06:15';
+    return '근무 시간 안내 없음';
+  }
+  // 두 날짜 키(YYYY-MM-DD) 사이의 일수 차이를 계산합니다.
+  function dayGap(fromKey,toKey) {
+    const [fy,fm,fd]=fromKey.split('-').map(Number);
+    const [ty,tm,td]=toKey.split('-').map(Number);
+    return Math.round((Date.UTC(ty,tm-1,td)-Date.UTC(fy,fm-1,fd))/86400000);
+  }
+  // 상단 오늘 근무 요약 배너를 갱신합니다. 오늘 데이터가 없으면 숨긴 채 둡니다.
+  function renderTodayBanner() {
+    const banner=document.getElementById('todayBanner');
+    const todayKey=seoulKey();
+    const todayItem=dayMap.get(todayKey);
+    if(!todayItem){banner.hidden=true;return;}
+    const shift=todayItem.shift||'미입력';
+    const isOff=shift==='휴무'||shift==='연차';
+    const symbolEl=document.getElementById('todaySymbol');
+    symbolEl.textContent=iconFor(shift);
+    symbolEl.classList.toggle('off',isOff);
+    document.getElementById('todayShift').textContent=shift;
+    document.getElementById('todayTime').textContent=timeForShift(shift);
+    const badgeEl=document.getElementById('todayBadge');
+    if(isOff){
+      badgeEl.textContent='오늘 휴무 🎉';
+      badgeEl.classList.add('today-off');
+    }else{
+      // 오늘 이후 가장 가까운 휴무 또는 연차를 찾아 D-day 뱃지로 보여줍니다.
+      const nextOff=days
+        .filter(item=>item.date>todayKey&&(item.shift==='휴무'||item.shift==='연차'))
+        .sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)[0];
+      badgeEl.classList.remove('today-off');
+      if(nextOff){
+        const [y,m,d]=nextOff.date.split('-').map(Number);
+        const weekday=weekdayNames[new Date(Date.UTC(y,m-1,d)).getUTCDay()];
+        badgeEl.textContent='다음 휴무 D-'+dayGap(todayKey,nextOff.date)+' ('+m+'/'+d+' '+weekday+')';
+      }else{
+        badgeEl.textContent='';
+      }
+    }
+    badgeEl.hidden=!badgeEl.textContent;
+    banner.hidden=false;
   }
   function renderMonth() {
     const y=shownMonth.getFullYear(),m=shownMonth.getMonth();
@@ -320,6 +404,7 @@ button:disabled{opacity:.45;cursor:default}
       shownMonth=new Date(initialDate.getFullYear(),initialDate.getMonth(),1);
       shownDay=initialDate;
       statusEl.hidden=true;contentEl.hidden=false;render();
+      renderTodayBanner();
     }catch(error){
       console.error(error);
       statusEl.textContent='공유된 근무표를 불러오지 못했습니다. 링크가 폐기되었거나 공유 설정에 문제가 있을 수 있습니다.';
