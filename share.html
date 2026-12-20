@@ -407,7 +407,7 @@ button:disabled{opacity:.45;cursor:default}
       const {data,error}=await client.rpc('get_shift_share',{p_token:token});
       if(error)throw error;
       if(!data||!Array.isArray(data.days))throw new Error('공유된 근무표를 찾을 수 없습니다.');
-      const latestDays=data.days.filter(item=>item&&/^\\d{4}-\\d{2}-\\d{2}$/.test(item.date)&&typeof item.shift==='string');
+      const latestDays=data.days.filter(item=>item&&/^\d{4}-\d{2}-\d{2}$/.test(item.date)&&typeof item.shift==='string');
       if(!latestDays.length)throw new Error('공유할 근무 정보가 없습니다.');
       days=latestDays;
       dayMap=new Map(days.map(item=>[item.date,item]));
