@@ -1749,6 +1749,8 @@
     localStorage.setItem(MASTER_STATE_KEY,JSON.stringify({enabled:true,userId,revision:masterRevision,localHash:masterHash(JSON.stringify(data))}));
     render();
     renderPersonalTools();
+    // 클라우드 데이터를 불러온 경우 가족 공유 페이지에도 최신 근무표를 반영합니다.
+    void syncShiftShare(false);
     setMasterStatus('동기화 연결됨 · 최신 원본 버전 '+masterRevision+' · 이 기기의 변경 사항은 자동 반영됩니다.');
     masterButtons(false);
   }
