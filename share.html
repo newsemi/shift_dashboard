@@ -383,33 +383,81 @@ button:disabled{opacity:.45;cursor:default}
     monthTouchStartY=null;
   },{passive:true});
 
-  async function load() {
+  // 공유 근무표를 서버에서 다시 읽습니다. 재실행·복귀 때는 현재 보고 있던 날짜를 유지합니다.
+  let lastLoadAt=0;
+  let loadInProgress=false;
+  let hasLoadedOnce=false;
+  async function load(options={}) {
+    const isRefresh=!!options.refresh;
+    const now=Date.now();
+    // pageshow, focus, visibilitychange가 연달아 발생해도 중복 요청하지 않습니다.
+    if(loadInProgress||(isRefresh&&now-lastLoadAt<5000))return;
     if(!token||token.length<40||!/^[a-f0-9]+$/i.test(token)||!publicKey||!window.supabase){
       statusEl.textContent='공유 주소가 올바르지 않거나 필요한 정보가 없습니다. 공유 링크를 다시 받아주세요.';
       return;
     }
+    loadInProgress=true;
+    lastLoadAt=now;
+    const previousMode=mode;
+    const previousDay=new Date(shownDay);
+    const previousMonth=new Date(shownMonth);
+    if(!hasLoadedOnce)statusEl.textContent='공유된 근무표를 확인하고 있습니다…';
     try{
       const client=window.supabase.createClient(SUPABASE_URL,publicKey,{auth:{persistSession:false,autoRefreshToken:false}});
       const {data,error}=await client.rpc('get_shift_share',{p_token:token});
       if(error)throw error;
       if(!data||!Array.isArray(data.days))throw new Error('공유된 근무표를 찾을 수 없습니다.');
-      days=data.days.filter(item=>item&&/^\d{4}-\d{2}-\d{2}$/.test(item.date)&&typeof item.shift==='string');
+      const latestDays=data.days.filter(item=>item&&/^\\d{4}-\\d{2}-\\d{2}$/.test(item.date)&&typeof item.shift==='string');
+      if(!latestDays.length)throw new Error('공유할 근무 정보가 없습니다.');
+      days=latestDays;
       dayMap=new Map(days.map(item=>[item.date,item]));
-      if(!days.length)throw new Error('공유할 근무 정보가 없습니다.');
       minDateKey=days[0].date;
       maxDateKey=days[days.length-1].date;
-      const todayKey=keyOf(new Date());
-      const todayItem=dayMap.get(todayKey);
-      const initialDate=todayItem?new Date(todayKey+'T12:00:00'):new Date(days[0].date+'T12:00:00');
-      shownMonth=new Date(initialDate.getFullYear(),initialDate.getMonth(),1);
-      shownDay=initialDate;
-      statusEl.hidden=true;contentEl.hidden=false;render();
+      if(hasLoadedOnce){
+        // 기존에 보고 있던 날짜가 새 데이터 범위 안에 있으면 그대로 유지합니다.
+        const previousDayKey=keyOf(previousDay);
+        if(previousDayKey>=minDateKey&&previousDayKey<=maxDateKey){
+          shownDay=previousDay;
+          shownMonth=previousMonth;
+          mode=previousMode;
+        }else{
+          const todayKey=seoulKey();
+          const initialDate=dayMap.has(todayKey)?new Date(todayKey+'T12:00:00'):new Date(days[0].date+'T12:00:00');
+          shownDay=initialDate;
+          shownMonth=new Date(initialDate.getFullYear(),initialDate.getMonth(),1);
+        }
+      }else{
+        const todayKey=seoulKey();
+        const initialDate=dayMap.has(todayKey)?new Date(todayKey+'T12:00:00'):new Date(days[0].date+'T12:00:00');
+        shownMonth=new Date(initialDate.getFullYear(),initialDate.getMonth(),1);
+        shownDay=initialDate;
+      }
+      hasLoadedOnce=true;
+      statusEl.hidden=true;
+      contentEl.hidden=false;
+      render();
       renderTodayBanner();
     }catch(error){
-      console.error(error);
-      statusEl.textContent='공유된 근무표를 불러오지 못했습니다. 링크가 폐기되었거나 공유 설정에 문제가 있을 수 있습니다.';
+      console.error('공유 근무표 새로고침 실패:',error);
+      // 이미 표시 중인 근무표가 있다면 화면을 비우지 않고 기존 내용을 유지합니다.
+      if(!hasLoadedOnce){
+        statusEl.textContent='공유된 근무표를 불러오지 못했습니다. 링크가 폐기되었거나 공유 설정에 문제가 있을 수 있습니다.';
+      }
+    }finally{
+      loadInProgress=false;
     }
   }
+
+  // 홈 화면에 추가한 앱을 다시 열거나 Safari로 돌아올 때 최신 근무표를 자동으로 가져옵니다.
+  // iOS에서는 pageshow와 visibilitychange가 함께 발생할 수 있어 5초 중복 방지 기능을 적용합니다.
+  window.addEventListener('pageshow',()=>load({refresh:true}));
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')load({refresh:true});
+  });
+  window.addEventListener('focus',()=>load({refresh:true}));
+  // 네트워크가 끊겼다가 다시 연결된 경우에도 최신 내용을 확인합니다.
+  window.addEventListener('online',()=>load({refresh:true}));
+
   load();
 })();
 </script>
