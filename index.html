@@ -1394,6 +1394,7 @@
       data.holidayExclusions.push(key);
     }
     localStorage.setItem(KEY,JSON.stringify(data));
+    void queueMasterSync();
     renderPersonalTools();
     void syncShiftShare(false);
   });
