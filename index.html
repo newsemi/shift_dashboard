@@ -369,6 +369,17 @@
     </div>
 
     <div class="panel">
+      <div class="panel-head"><h2>기기 간 원본 데이터 동기화</h2></div>
+      <p class="hint">아이폰과 아이패드의 근무표·연차·수정 내역·급여 설정을 하나의 원본으로 동기화합니다. 로그인한 본인 계정만 수정할 수 있으며, 가족 공유 링크는 기존처럼 읽기 전용입니다.</p>
+      <div class="form-row" style="margin-top:10px">
+        <button type="button" class="primary" id="masterConnect">기기 동기화 연결</button>
+        <button type="button" id="masterPull" hidden>클라우드 데이터 불러오기</button>
+        <button type="button" class="danger" id="masterReplace" hidden>현재 기기 데이터로 교체</button>
+      </div>
+      <p class="hint" id="masterStatus" aria-live="polite">아직 이 기기는 원본 동기화에 연결되지 않았습니다. 먼저 기존 데이터 백업을 보관해주세요.</p>
+    </div>
+
+    <div class="panel">
       <div class="panel-head"><h2>데이터 관리</h2></div>
       <div class="form-row">
         <div class="field" style="flex:1">
@@ -546,6 +557,8 @@
     localStorage.setItem(KEY, JSON.stringify(data));
     render();
     renderPersonalTools();
+    // 연결된 기기라면 원본 데이터도 안전하게 동기화 대기열에 넣습니다.
+    void queueMasterSync();
     // 공유 링크가 활성화된 경우 근무 변경 내용을 자동으로 반영합니다.
     void syncShiftShare(false);
   }
@@ -1670,6 +1683,197 @@
     if (!shareClient) shareClient = window.supabase.createClient(SHARE_URL,key);
     return shareClient;
   }
+
+  // 기기 간 원본 동기화 설정은 기기별로 저장합니다.
+  const MASTER_STATE_KEY = 'shift-dashboard-master-sync-v1';
+  let masterRevision = 0;
+  let masterUserId = '';
+  let masterBusy = false;
+  let masterPollTimer = null;
+  let masterPendingConflict = null;
+  let masterLastLocalSnapshot = JSON.stringify(data);
+
+  function masterState() {
+    try { return JSON.parse(localStorage.getItem(MASTER_STATE_KEY) || '{}'); }
+    catch (_) { return {}; }
+  }
+  function setMasterStatus(message) {
+    const el = document.getElementById('masterStatus');
+    if (el) el.textContent = message;
+  }
+  function masterButtons(showChoices) {
+    document.getElementById('masterPull').hidden = !showChoices;
+    document.getElementById('masterReplace').hidden = !showChoices;
+  }
+  async function masterClientAndLogin() {
+    const key = document.getElementById('sharePublicKey').value.trim()
+      || localStorage.getItem(SHARE_KEY_STORAGE) || '';
+    if (!key) throw new Error('가족 공유 설정의 Publishable Key를 먼저 입력해주세요.');
+    localStorage.setItem(SHARE_KEY_STORAGE,key);
+    if (!window.supabase) throw new Error('Supabase 연결 라이브러리를 불러오지 못했습니다.');
+    shareClient = window.supabase.createClient(SHARE_URL,key);
+    let {data:sessionData,error} = await shareClient.auth.getSession();
+    if (error) throw error;
+    if (!sessionData.session) {
+      const email = document.getElementById('shareEmail').value.trim();
+      const password = document.getElementById('sharePassword').value;
+      if (!email || !password) throw new Error('계정 이메일과 비밀번호를 입력한 뒤 다시 눌러주세요.');
+      const login = await shareClient.auth.signInWithPassword({email,password});
+      if (login.error) throw login.error;
+      document.getElementById('sharePassword').value = '';
+      sessionData = login.data;
+    }
+    const user = sessionData.user || (await shareClient.auth.getUser()).data.user;
+    if (!user) throw new Error('로그인 사용자를 확인하지 못했습니다.');
+    return {client:shareClient,user};
+  }
+  async function readMasterRow(client,userId) {
+    const result = await client.from('shift_dashboard_master')
+      .select('payload,revision,updated_at')
+      .eq('user_id',userId).maybeSingle();
+    if (result.error) throw result.error;
+    return result.data;
+  }
+  function applyMasterPayload(payload,revision,userId) {
+    if (!payload || !payload.schedule || !payload.leaves) throw new Error('클라우드 데이터 형식이 올바르지 않습니다.');
+    data = payload;
+    localStorage.setItem(KEY,JSON.stringify(data));
+    masterRevision = Number(revision) || 1;
+    masterUserId = userId;
+    masterLastLocalSnapshot = JSON.stringify(data);
+    localStorage.setItem(MASTER_STATE_KEY,JSON.stringify({enabled:true,userId,revision:masterRevision}));
+    render();
+    renderPersonalTools();
+    setMasterStatus('동기화 연결됨 · 최신 원본 버전 '+masterRevision+' · 이 기기의 변경 사항은 자동 반영됩니다.');
+    masterButtons(false);
+  }
+  async function startMasterPolling() {
+    if (masterPollTimer) clearInterval(masterPollTimer);
+    masterPollTimer = setInterval(async()=>{
+      if (document.hidden || masterBusy || !masterUserId || !masterState().enabled) return;
+      try {
+        const row = await readMasterRow(shareClient,masterUserId);
+        if (!row) {
+          setMasterStatus('클라우드 원본을 찾을 수 없습니다. 연결을 다시 확인해주세요.');
+          return;
+        }
+        const remoteRevision = Number(row.revision);
+        const localChanged = JSON.stringify(data) !== masterLastLocalSnapshot;
+        if (remoteRevision > masterRevision) {
+          if (localChanged) {
+            masterPendingConflict = row;
+            masterButtons(true);
+            setMasterStatus('다른 기기에서 먼저 변경했습니다. 현재 기기의 미저장 변경과 충돌할 수 있어 자동 적용을 멈췄습니다. 클라우드 불러오기 또는 현재 기기 데이터로 교체를 선택해주세요.');
+            return;
+          }
+          applyMasterPayload(row.payload,remoteRevision,masterUserId);
+        }
+      } catch(error) {
+        console.warn('원본 동기화 확인 실패:',error);
+        setMasterStatus('클라우드 확인이 일시적으로 실패했습니다. 인터넷 연결 후 다시 확인합니다.');
+      }
+    },15000);
+  }
+  async function pushMasterData() {
+    if (!masterState().enabled || !masterUserId || masterBusy) return;
+    masterBusy = true;
+    try {
+      const snapshot = JSON.stringify(data);
+      const result = await shareClient.from('shift_dashboard_master')
+        .update({payload:JSON.parse(snapshot),revision:masterRevision+1,updated_at:new Date().toISOString()})
+        .eq('user_id',masterUserId).eq('revision',masterRevision)
+        .select('revision').maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) {
+        const row = await readMasterRow(shareClient,masterUserId);
+        masterPendingConflict = row;
+        masterButtons(true);
+        setMasterStatus('다른 기기에서 먼저 원본을 변경했습니다. 덮어쓰지 않도록 자동 동기화를 멈췄습니다. 클라우드 불러오기 또는 현재 기기 데이터로 교체를 선택해주세요.');
+        return;
+      }
+      masterRevision = Number(result.data.revision);
+      masterLastLocalSnapshot = snapshot;
+      localStorage.setItem(MASTER_STATE_KEY,JSON.stringify({enabled:true,userId:masterUserId,revision:masterRevision}));
+      setMasterStatus('동기화 완료 · 원본 버전 '+masterRevision);
+    } catch(error) {
+      console.error('원본 데이터 전송 실패:',error);
+      setMasterStatus('원본 동기화에 실패했습니다: '+error.message);
+    } finally { masterBusy = false; }
+  }
+  let masterPushTimer = null;
+  async function queueMasterSync() {
+    if (!masterState().enabled) return;
+    if (masterPushTimer) clearTimeout(masterPushTimer);
+    masterPushTimer = setTimeout(()=>void pushMasterData(),900);
+  }
+  async function connectMaster() {
+    const button=document.getElementById('masterConnect');
+    button.disabled=true;
+    try {
+      setMasterStatus('계정과 클라우드 원본을 확인하고 있습니다…');
+      const {client,user}=await masterClientAndLogin();
+      const row=await readMasterRow(client,user.id);
+      if (!row) {
+        const insert=await client.from('shift_dashboard_master').insert({
+          user_id:user.id,payload:data,revision:1
+        }).select('revision').single();
+        if (insert.error) {
+          if (insert.error.code==='23505') {
+            const latest=await readMasterRow(client,user.id);
+            masterClientAndLogin; // 동시 최초 등록 시 다시 조회합니다.
+            masterPendingConflict=latest;
+            masterUserId=user.id;
+            masterButtons(true);
+            setMasterStatus('다른 기기에서 먼저 원본을 등록했습니다. 어느 쪽 데이터를 기준으로 할지 선택해주세요.');
+            return;
+          }
+          throw insert.error;
+        }
+        applyMasterPayload(data,insert.data.revision,user.id);
+      } else {
+        masterUserId=user.id;
+        masterPendingConflict=row;
+        masterButtons(true);
+        setMasterStatus('클라우드 원본이 이미 있습니다. 안전을 위해 자동으로 덮어쓰지 않았습니다. 클라우드 데이터 불러오기 또는 현재 기기 데이터로 교체를 선택해주세요. (클라우드 버전 '+row.revision+')');
+      }
+      if (masterState().enabled) startMasterPolling();
+    } catch(error) {
+      console.error('기기 동기화 연결 실패:',error);
+      setMasterStatus('연결에 실패했습니다: '+error.message);
+    } finally { button.disabled=false; }
+  }
+  async function pullMaster() {
+    if (!masterPendingConflict) return;
+    if (!confirm('클라우드 원본으로 현재 기기의 데이터를 교체할까요? 현재 기기 데이터는 백업으로 보관한 뒤 진행해주세요.')) return;
+    try {
+      const {client,user}=await masterClientAndLogin();
+      const row=await readMasterRow(client,user.id);
+      if (!row) throw new Error('클라우드 원본이 없습니다.');
+      applyMasterPayload(row.payload,row.revision,user.id);
+      masterPendingConflict=null;
+      startMasterPolling();
+    } catch(error) { setMasterStatus('클라우드 데이터를 불러오지 못했습니다: '+error.message); }
+  }
+  async function replaceMaster() {
+    if (!masterPendingConflict) return;
+    if (!confirm('정말 현재 기기의 데이터로 클라우드 원본을 교체할까요? 다른 기기의 데이터는 사라집니다. 각 기기의 백업을 확인한 뒤 진행해주세요.')) return;
+    try {
+      const {client,user}=await masterClientAndLogin();
+      const row=await readMasterRow(client,user.id);
+      if (!row) throw new Error('클라우드 원본이 없습니다. 다시 연결해주세요.');
+      const result=await client.from('shift_dashboard_master')
+        .update({payload:data,revision:Number(row.revision)+1,updated_at:new Date().toISOString()})
+        .eq('user_id',user.id).eq('revision',row.revision).select('revision').maybeSingle();
+      if (result.error) throw result.error;
+      if (!result.data) throw new Error('교체 중 다른 기기에서 다시 변경했습니다. 안전을 위해 중단했습니다.');
+      applyMasterPayload(data,result.data.revision,user.id);
+      masterPendingConflict=null;
+      startMasterPolling();
+    } catch(error) { setMasterStatus('클라우드 교체를 완료하지 못했습니다: '+error.message); }
+  }
+  document.getElementById('masterConnect').addEventListener('click',connectMaster);
+  document.getElementById('masterPull').addEventListener('click',pullMaster);
+  document.getElementById('masterReplace').addEventListener('click',replaceMaster);
 
   // 공유 데이터에는 날짜·본인 근무·공휴일 정보만 넣고 SQL 허용 범위인 500일로 제한합니다.
   function buildShiftSharePayload() {
