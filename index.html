@@ -507,6 +507,7 @@
         data.officialHolidayCache[year] = map;
         data.officialHolidayFetchedAt[year] = Date.now();
         localStorage.setItem(KEY,JSON.stringify(data));
+        void queueMasterSync();
         renderPersonalTools();
         return map;
       } catch(error) {
@@ -514,6 +515,7 @@
         if (!data.officialHolidayCache[year]) {
           data.officialHolidayCache[year] = HOLIDAY_FALLBACK[year] || {};
           localStorage.setItem(KEY,JSON.stringify(data));
+          void queueMasterSync();
         }
         renderPersonalTools();
         return data.officialHolidayCache[year];
@@ -1366,6 +1368,7 @@
       data[id]=value;
       input.value=value;
       localStorage.setItem(KEY,JSON.stringify(data));
+      void queueMasterSync();
       renderPersonalTools();
     });
   });
@@ -1378,6 +1381,7 @@
       data.holidayDates.push(key);
     }
     localStorage.setItem(KEY,JSON.stringify(data));
+    void queueMasterSync();
     renderPersonalTools();
     void syncShiftShare(false);
   });
