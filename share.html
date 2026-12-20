@@ -404,8 +404,22 @@ button:disabled{opacity:.45;cursor:default}
     if(!hasLoadedOnce)statusEl.textContent='공유된 근무표를 확인하고 있습니다…';
     try{
       const client=window.supabase.createClient(SUPABASE_URL,publicKey,{auth:{persistSession:false,autoRefreshToken:false}});
-      const {data,error}=await client.rpc('get_shift_share',{p_token:token});
-      if(error)throw error;
+      // 일시적인 통신 오류에 대비해 최대 3회까지 다시 요청합니다.
+      let data=null;
+      let lastRequestError=null;
+      for(let attempt=0;attempt<3;attempt++){
+        try{
+          const result=await client.rpc('get_shift_share',{p_token:token});
+          if(result.error)throw result.error;
+          data=result.data;
+          lastRequestError=null;
+          break;
+        }catch(requestError){
+          lastRequestError=requestError;
+          if(attempt<2)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)));
+        }
+      }
+      if(lastRequestError)throw lastRequestError;
       if(!data||!Array.isArray(data.days))throw new Error('공유된 근무표를 찾을 수 없습니다.');
       const latestDays=data.days.filter(item=>item&&/^\d{4}-\d{2}-\d{2}$/.test(item.date)&&typeof item.shift==='string');
       if(!latestDays.length)throw new Error('공유할 근무 정보가 없습니다.');
@@ -441,7 +455,19 @@ button:disabled{opacity:.45;cursor:default}
       console.error('공유 근무표 새로고침 실패:',error);
       // 이미 표시 중인 근무표가 있다면 화면을 비우지 않고 기존 내용을 유지합니다.
       if(!hasLoadedOnce){
-        statusEl.textContent='공유된 근무표를 불러오지 못했습니다. 링크가 폐기되었거나 공유 설정에 문제가 있을 수 있습니다.';
+        statusEl.replaceChildren();
+        const message=document.createElement('div');
+        message.textContent='공유된 근무표를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.';
+        const detail=document.createElement('div');
+        detail.className='hint';
+        detail.style.marginTop='8px';
+        detail.textContent='오류 내용: '+(error&&error.message?error.message:'알 수 없는 통신 오류');
+        const retry=document.createElement('button');
+        retry.type='button';
+        retry.textContent='다시 불러오기';
+        retry.style.marginTop='14px';
+        retry.addEventListener('click',()=>load({refresh:true}));
+        statusEl.append(message,detail,retry);
       }
     }finally{
       loadInProgress=false;
