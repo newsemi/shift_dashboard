@@ -50,34 +50,45 @@ button:disabled{opacity:.45;cursor:default}
 .daily-holiday{color:#ff9aaa;font-size:13px}
 .status{text-align:center;padding:28px 10px;color:var(--muted);line-height:1.7}
 .footer{text-align:center;color:#71809b;font-size:11px;padding:12px}
-/* 상단 오늘 근무 요약 배너: 다크 네이비 테마(--panel, --line, --accent)에 맞춘 카드입니다. */
-#todayBanner{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-left:3px solid var(--accent)}
+/* 상단 3일 근무 미리보기: 하루씩 좌우로 넘기고 오늘로 즉시 복귀합니다. */
+#todayBanner{display:block;border-left:3px solid var(--accent);overflow:hidden}
 #todayBanner[hidden]{display:none}
-#todayBanner .tb-main{display:flex;align-items:center;gap:12px;min-width:0}
-#todayBanner .tb-symbol{flex:0 0 auto;font-size:32px;line-height:1;font-weight:800;color:var(--accent)}
-#todayBanner .tb-symbol.off{color:#ff9aaa}
-#todayBanner .tb-text{display:flex;flex-direction:column;gap:2px;min-width:0}
-#todayBanner .tb-label{color:var(--muted);font-size:11px;letter-spacing:.02em}
-#todayBanner .tb-shift{font-size:20px;font-weight:800;line-height:1.25}
-#todayBanner .tb-time{color:var(--muted);font-size:12px}
-#todayBanner .tb-badge{flex:0 0 auto;background:#1b2740;border:1px solid var(--line);border-radius:999px;padding:8px 13px;font-size:13px;font-weight:800;color:var(--accent);white-space:nowrap}
-#todayBanner .tb-badge.today-off{background:#315a9f;border-color:#5b8de0;color:#fff}
-@media(max-width:420px){.day{min-height:65px}.day .symbol{font-size:20px}.day .shift{font-size:9px}body{padding:14px 8px}#todayBanner{padding:12px}#todayBanner .tb-shift{font-size:18px}#todayBanner .tb-symbol{font-size:28px}}
+.tb-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:11px}
+.tb-head-title{font-size:13px;font-weight:800}
+.tb-head-right{display:flex;align-items:center;gap:8px;min-width:0}
+#todayBadge{background:#1b2740;border:1px solid var(--line);border-radius:999px;padding:6px 9px;font-size:11px;font-weight:800;color:var(--accent);white-space:nowrap}
+#todayBadge.today-off{background:#315a9f;border-color:#5b8de0;color:#fff}
+#todayReset{padding:6px 10px;font-size:11px;white-space:nowrap}
+#previewDays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;touch-action:pan-y;user-select:none}
+.preview-day{min-width:0;min-height:105px;padding:10px 5px 8px;border:1px solid var(--line);border-radius:10px;background:#10192b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}
+.preview-day.is-today{border:2px solid var(--accent);padding:9px 4px 7px}
+.preview-day.off{background:#4b1824;border-color:#a83c50}
+.preview-day.leave{background:#651b31;border-color:#ff526f}
+.preview-day.match{background:#30214b;border-color:#b48bff}
+.preview-day.holiday{box-shadow:inset 0 0 0 1px #ff7186}
+.preview-date{font-size:11px;color:#c6d6f1}
+.preview-symbol{font-size:25px;line-height:1.1;font-weight:800;color:var(--accent)}
+.preview-day.off .preview-symbol,.preview-day.leave .preview-symbol{color:#ff9aaa}
+.preview-shift{font-size:12px;font-weight:800;line-height:1.25;overflow-wrap:anywhere}
+.preview-time{font-size:10px;color:var(--muted);line-height:1.3}
+.preview-holiday{font-size:10px;color:#ff9aaa;line-height:1.2}
+.tb-hint{text-align:center;color:var(--muted);font-size:10px;margin-top:8px}
+@media(max-width:420px){.day{min-height:65px}.day .symbol{font-size:20px}.day .shift{font-size:9px}body{padding:14px 8px}#todayBanner{padding:11px 9px}#previewDays{gap:5px}.preview-day{min-height:100px;padding:8px 3px}.preview-day.is-today{padding:7px 2px}.preview-symbol{font-size:23px}.preview-shift{font-size:11px}.preview-time{font-size:9px}#todayBadge{font-size:10px;padding:5px 7px}}
 </style>
 </head>
 <body>
 <main>
 <header><div><h1>오세영 근무표</h1><div class="sub">가족 공유용 · 읽기 전용</div></div></header>
 <section class="panel" id="todayBanner" hidden>
-  <div class="tb-main">
-    <span class="tb-symbol" id="todaySymbol"></span>
-    <div class="tb-text">
-      <span class="tb-label">오늘의 근무</span>
-      <strong class="tb-shift" id="todayShift"></strong>
-      <span class="tb-time" id="todayTime"></span>
+  <div class="tb-head">
+    <strong class="tb-head-title">근무 미리보기</strong>
+    <div class="tb-head-right">
+      <span id="todayBadge" hidden></span>
+      <button type="button" id="todayReset">오늘로</button>
     </div>
   </div>
-  <span class="tb-badge" id="todayBadge" hidden></span>
+  <div id="previewDays" aria-label="오늘부터 3일 근무 미리보기"></div>
+  <div class="tb-hint">← 좌우로 밀어 하루씩 이동 →</div>
 </section>
 <section class="panel" id="content" hidden>
   <div class="views">
@@ -166,25 +177,24 @@ button:disabled{opacity:.45;cursor:default}
     const [ty,tm,td]=toKey.split('-').map(Number);
     return Math.round((Date.UTC(ty,tm-1,td)-Date.UTC(fy,fm-1,fd))/86400000);
   }
-  // 상단 오늘 근무 요약 배너를 갱신합니다. 오늘 데이터가 없으면 숨긴 채 둡니다.
+  // 상단에 오늘부터 3일간의 근무를 보여줍니다. 좌우 이동은 하루 단위입니다.
+  let previewOffset=0;
+  function dateFromKey(key){
+    return new Date(key+'T12:00:00');
+  }
   function renderTodayBanner() {
     const banner=document.getElementById('todayBanner');
     const todayKey=seoulKey();
-    const todayItem=dayMap.get(todayKey);
-    if(!todayItem){banner.hidden=true;return;}
-    const shift=todayItem.shift||'미입력';
-    const isOff=shift==='휴무'||shift==='연차';
-    const symbolEl=document.getElementById('todaySymbol');
-    symbolEl.textContent=iconFor(shift);
-    symbolEl.classList.toggle('off',isOff);
-    document.getElementById('todayShift').textContent=shift;
-    document.getElementById('todayTime').textContent=timeForShift(shift);
+    if(!dayMap.has(todayKey)){banner.hidden=true;return;}
     const badgeEl=document.getElementById('todayBadge');
+    const todayItem=dayMap.get(todayKey);
+    const todayShift=todayItem.shift||'미입력';
+    const isOff=todayShift==='휴무'||todayShift==='연차';
     if(isOff){
       badgeEl.textContent='오늘 휴무 🎉';
       badgeEl.classList.add('today-off');
     }else{
-      // 오늘 이후 가장 가까운 휴무 또는 연차를 찾아 D-day 뱃지로 보여줍니다.
+      // 오늘 이후 가장 가까운 휴무 또는 연차까지 남은 날짜를 표시합니다.
       const nextOff=days
         .filter(item=>item.date>todayKey&&(item.shift==='휴무'||item.shift==='연차'))
         .sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)[0];
@@ -193,12 +203,57 @@ button:disabled{opacity:.45;cursor:default}
         const [y,m,d]=nextOff.date.split('-').map(Number);
         const weekday=weekdayNames[new Date(Date.UTC(y,m-1,d)).getUTCDay()];
         badgeEl.textContent='다음 휴무 D-'+dayGap(todayKey,nextOff.date)+' ('+m+'/'+d+' '+weekday+')';
-      }else{
-        badgeEl.textContent='';
-      }
+      }else badgeEl.textContent='';
     }
     badgeEl.hidden=!badgeEl.textContent;
+    renderPreviewDays();
     banner.hidden=false;
+  }
+  // 선택한 시작 날짜부터 3일을 그립니다. 공유 데이터 범위 밖은 빈칸으로 처리합니다.
+  function renderPreviewDays(){
+    const container=document.getElementById('previewDays');
+    container.innerHTML='';
+    const todayKey=seoulKey();
+    const start=dateFromKey(todayKey);
+    start.setDate(start.getDate()+previewOffset);
+    for(let index=0;index<3;index++){
+      const date=new Date(start);
+      date.setDate(start.getDate()+index);
+      const key=keyOf(date);
+      const item=dayMap.get(key);
+      const card=document.createElement('div');
+      card.className='preview-day';
+      if(key===todayKey)card.classList.add('is-today');
+      if(item){
+        const shift=item.shift||'미입력';
+        if(shift==='휴무')card.classList.add('off');
+        if(shift==='연차')card.classList.add('leave');
+        if(shift==='맞교대 주간'||shift==='맞교대 야간')card.classList.add('match');
+        if(item.holiday)card.classList.add('holiday');
+        const dateLabel=document.createElement('span');
+        dateLabel.className='preview-date';
+        dateLabel.textContent=(index===0&&previewOffset===0?'오늘 · ':'')+(date.getMonth()+1)+'/'+date.getDate()+' ('+weekdayNames[date.getDay()]+')';
+        const symbol=document.createElement('strong');
+        symbol.className='preview-symbol';
+        symbol.textContent=iconFor(shift);
+        const label=document.createElement('span');
+        label.className='preview-shift';
+        label.textContent=shift;
+        const time=document.createElement('span');
+        time.className='preview-time';
+        time.textContent=timeForShift(shift);
+        card.append(dateLabel,symbol,label,time);
+        if(item.holiday){
+          const holiday=document.createElement('span');
+          holiday.className='preview-holiday';
+          holiday.textContent=item.holidayName||'공휴일';
+          card.appendChild(holiday);
+        }
+      }else{
+        card.textContent='근무 정보 없음';
+      }
+      container.appendChild(card);
+    }
   }
   function renderMonth() {
     const y=shownMonth.getFullYear(),m=shownMonth.getMonth();
@@ -300,6 +355,48 @@ button:disabled{opacity:.45;cursor:default}
     render();
   });
   // 현재 보기 방식은 유지하면서 오늘 날짜와 오늘이 속한 달로 이동합니다.
+  // 상단 미리보기에서 언제든 오늘부터 다시 볼 수 있습니다.
+  document.getElementById('todayReset').addEventListener('click',()=>{
+    previewOffset=0;
+    renderPreviewDays();
+  });
+
+  // 상단 3일 미리보기는 좌우 스와이프 한 번에 하루씩 이동합니다.
+  const previewEl=document.getElementById('previewDays');
+  let previewTouchX=null;
+  let previewTouchY=null;
+  function movePreviewBySwipe(direction){
+    const nextOffset=previewOffset+direction;
+    const nextStart=dateFromKey(seoulKey());
+    nextStart.setDate(nextStart.getDate()+nextOffset);
+    const nextKey=keyOf(nextStart);
+    // 첫 날짜가 공유 데이터 범위 안에 있을 때만 이동합니다.
+    if(nextKey<minDateKey||nextKey>maxDateKey)return;
+    previewOffset=nextOffset;
+    renderPreviewDays();
+  }
+  previewEl.addEventListener('touchstart',event=>{
+    if(event.touches.length!==1)return;
+    previewTouchX=event.touches[0].clientX;
+    previewTouchY=event.touches[0].clientY;
+  },{passive:true});
+  previewEl.addEventListener('touchend',event=>{
+    if(previewTouchX===null||previewTouchY===null)return;
+    const touch=event.changedTouches[0];
+    const dx=touch.clientX-previewTouchX;
+    const dy=touch.clientY-previewTouchY;
+    if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.25){
+      // 왼쪽으로 밀면 다음 날, 오른쪽으로 밀면 이전 날을 보여줍니다.
+      movePreviewBySwipe(dx<0?1:-1);
+    }
+    previewTouchX=null;
+    previewTouchY=null;
+  },{passive:true});
+  previewEl.addEventListener('touchcancel',()=>{
+    previewTouchX=null;
+    previewTouchY=null;
+  },{passive:true});
+
   document.getElementById('today').addEventListener('click',()=>{
     const today=new Date();
     shownMonth=new Date(today.getFullYear(),today.getMonth(),1);
