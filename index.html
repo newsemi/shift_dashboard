@@ -1231,8 +1231,24 @@
   }
   function getPersonalJournal() {
     const days = new Date(viewYear,viewMonth+1,0).getDate();
+    // ── 일지 맨 첫 줄에 넣을 제목 만들기 ──
+    // 형식: '케이비업무일지' + 연 2자리 + 월 2자리
+    //   예) 2026년 12월 → 케이비업무일지2612 , 2027년 1월 → 케이비업무일지2701
+    // String(viewYear).slice(-2): 연도(예: 2026)를 문자열로 바꾼 뒤 뒤에서 2글자만 잘라 '26'을 만듭니다.
+    //   (2026 → '2026' → '26')
+    // String(viewMonth + 1).padStart(2, '0'): 자바스크립트의 월(viewMonth)은 0부터 세므로(0=1월, 11=12월)
+    //   사람이 쓰는 월로 바꾸려면 +1을 해야 합니다. 그 값을 두 자리로 맞추려고 앞에 '0'을 채웁니다.
+    //   (1월 → '1' → '01', 12월 → '12'는 두 글자라 그대로)
+    const yy = String(viewYear).slice(-2);
+    const mm = String(viewMonth + 1).padStart(2, '0');
+    const header = '케이비업무일지' + yy + mm;
     // 날짜마다 한 줄씩 쓰고, 날짜 사이에는 빈 줄을 하나 둡니다.
-    return Array.from({length:days},(_,i)=>personalLine(dateKey(viewYear,viewMonth,i+1))).join('\n\n');
+    // ('\n'은 줄바꿈 한 번이라 join('\n\n')은 날짜 사이에 줄바꿈 두 번 = 빈 줄 하나입니다.)
+    const body = Array.from({length:days},(_,i)=>personalLine(dateKey(viewYear,viewMonth,i+1))).join('\n\n');
+    // 제목 줄 + 빈 줄 하나 + 기존 날짜별 본문.
+    // '\n\n'은 제목 뒤에서 줄을 한 번 바꾸고(다음 줄로 내려가고) 한 번 더 바꿔 빈 줄을 만드는 것입니다.
+    // body는 전과 똑같이 날짜별 본문이므로 화면 표시·복사·TXT 저장 모두 첫 줄만 달라집니다.
+    return header + '\n\n' + body;
   }
   function ownShiftIcon(value) {
     if (!value || value === '미입력') return '·';
